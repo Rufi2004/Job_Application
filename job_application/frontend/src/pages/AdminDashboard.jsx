@@ -54,7 +54,16 @@ function AdminDashboard() {
 
     if (!path) return ''
 
-    return path.split('/').pop()
+    return path.split('/').pop().split('?')[0]
+  }
+
+  const getResumeLabel = (resumePath) => {
+
+    if (!resumePath) return 'Resume'
+
+    const filename = getFilename(resumePath)
+
+    return filename || 'Resume'
   }
 
   // ======================================================
@@ -133,66 +142,95 @@ function AdminDashboard() {
     }
   }
 
+  const isRemoteUrl = (path) => {
+    return (
+      typeof path === 'string' &&
+      (path.startsWith('http://') || path.startsWith('https://'))
+    )
+  }
+
   // ======================================================
   // VIEW RESUME
   // ======================================================
 
-  const viewResume = async (
-    resumePath
-  ) => {
+const viewResume = async (resumePath) => {
 
-    try {
+  try {
 
-      const token =
-        getToken()
+    if (!resumePath) {
 
-      const filename =
-        getFilename(resumePath)
+      alert('Resume not found')
 
-      const res = await fetch(
+      return
+    }
 
-        `http://127.0.0.1:5000/resume/${filename}`,
+    // CLOUDINARY URL
 
-        {
-          method: 'GET',
+    if (isRemoteUrl(resumePath)) {
 
-          headers: {
-            Authorization:
-              `Bearer ${token}`
-          }
+  const pdfUrl =
+    resumePath.replace(
+      '/upload/',
+      '/upload/fl_attachment:false/'
+    )
+
+  window.open(
+    pdfUrl,
+    '_blank'
+  )
+
+  return
+}
+
+    // LOCAL FILE
+
+    const token =
+      getToken()
+
+    const filename =
+      getFilename(resumePath)
+
+    const res = await fetch(
+
+      `http://127.0.0.1:5000/resume/${filename}`,
+
+      {
+        method: 'GET',
+
+        headers: {
+          Authorization:
+            `Bearer ${token}`
         }
-      )
-
-      if (!res.ok) {
-
-        throw new Error(
-          'Failed to load resume'
-        )
       }
+    )
 
-      const blob =
-        await res.blob()
+    if (!res.ok) {
 
-      const url =
-        window.URL.createObjectURL(blob)
-
-      window.open(url, '_blank')
-
-      setTimeout(() => {
-
-        URL.revokeObjectURL(url)
-
-      }, 10000)
-
-    } catch (err) {
-
-      console.error(err)
-
-      alert(
-        'Unable to open resume'
+      throw new Error(
+        'Failed to load resume'
       )
     }
+
+    const blob =
+      await res.blob()
+
+    const url =
+      window.URL.createObjectURL(blob)
+
+    window.open(
+      url,
+      '_blank'
+    )
+
+  } catch (err) {
+
+    console.error(err)
+
+    alert(
+      'Unable to open resume'
+    )
   }
+}
 
   // ======================================================
   // PLAY / STOP AUDIO
@@ -233,6 +271,26 @@ function AdminDashboard() {
         audioRef.current.pause()
 
         audioRef.current.currentTime = 0
+      }
+
+      if (isRemoteUrl(audioPath)) {
+
+        const audio = new Audio(audioPath)
+
+        audioRef.current = audio
+
+        setPlayingId(appId)
+
+        audio.play()
+
+        audio.onended = () => {
+
+          setPlayingId(null)
+
+          audioRef.current = null
+        }
+
+        return
       }
 
       const token =
@@ -540,6 +598,9 @@ function AdminDashboard() {
                 const aboutAudio =
                   app?.about_yourself?.audio
 
+                const resumePath =
+                  app.resume_path || app.resume || ''
+
                 return (
 
                   <tr key={app.id}>
@@ -577,20 +638,24 @@ function AdminDashboard() {
 
                     <td>
 
-                      {app.resume_path ? (
+                      {resumePath ? (
 
-                        <button
-                          className="view-btn"
-                          onClick={() =>
-                            viewResume(
-                              app.resume_path
-                            )
-                          }
-                        >
+                        <>
+                          <button
+                            className="view-btn"
+                            onClick={() =>
+                              viewResume(resumePath)
+                            }
+                          >
 
-                          View Resume
+                            View Resume
 
-                        </button>
+                          </button>
+
+                          <div className="resume-label">
+                            {getResumeLabel(resumePath)}
+                          </div>
+                        </>
 
                       ) : (
 

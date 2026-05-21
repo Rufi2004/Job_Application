@@ -32,13 +32,24 @@ from firebase_admin import (
 )
 
 # =========================================================
+# CLOUDINARY
+# =========================================================
+
+import cloudinary
+import cloudinary.uploader
+
+# =========================================================
 # CONFIG
 # =========================================================
 
 from config import (
 
     AUDIO_FOLDER,
-    RESUME_FOLDER
+    RESUME_FOLDER,
+    CLOUDINARY_FOLDER,
+    CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET
 )
 
 # =========================================================
@@ -90,13 +101,101 @@ except Exception as e:
     db = None
 
 # =========================================================
+# CLOUDINARY SETUP
+# =========================================================
+
+USE_CLOUDINARY = all([
+
+    CLOUDINARY_CLOUD_NAME,
+    CLOUDINARY_API_KEY,
+    CLOUDINARY_API_SECRET
+])
+
+if USE_CLOUDINARY:
+
+    cloudinary.config(
+
+        cloud_name=CLOUDINARY_CLOUD_NAME,
+        api_key=CLOUDINARY_API_KEY,
+        api_secret=CLOUDINARY_API_SECRET
+    )
+
+    print(
+        "[OK] Cloudinary Configured"
+    )
+
+else:
+
+    print(
+        "[WARN] Cloudinary Not Configured"
+    )
+
+# =========================================================
+# CLOUDINARY HELPER
+# =========================================================
+
+def upload_to_cloudinary(
+
+    file_obj,
+    folder,
+    public_id=None,
+    resource_type="auto"
+):
+
+    if file_obj is None:
+
+        return None
+
+    try:
+
+        file_obj.stream.seek(0)
+
+        upload_params = {
+
+            "folder": folder,
+            "resource_type": resource_type,
+            # "type": "upload",
+            # "access_mode": "public",
+            "overwrite": True
+        }
+
+        if public_id:
+
+            upload_params["public_id"] = public_id
+
+        result = cloudinary.uploader.upload(
+
+            file_obj.stream,
+            **upload_params
+        )
+
+        secure_url = result.get(
+            "secure_url"
+        )
+
+        print(
+            f"[OK] Uploaded: {secure_url}"
+        )
+
+        return secure_url
+
+    except Exception as e:
+
+        print(
+            "CLOUDINARY ERROR:",
+            e
+        )
+
+        return None
+
+# =========================================================
 # REGISTER BLUEPRINTS
 # =========================================================
 
 app.register_blueprint(auth_bp)
 
 # =========================================================
-# SAVE FILE HELPER
+# SAVE LOCAL FILE
 # =========================================================
 
 def save_file(
@@ -123,11 +222,13 @@ def save_file(
         return None
 
     os.makedirs(
+
         folder,
         exist_ok=True
     )
 
     path = os.path.join(
+
         folder,
         filename
     )
@@ -177,8 +278,8 @@ def root():
         "database":
             "Firebase Firestore",
 
-        "security":
-            "JWT + RBAC Enabled"
+        "storage":
+            "Cloudinary"
     })
 
 # =========================================================
@@ -198,141 +299,16 @@ def health():
     })
 
 # =========================================================
-# GET ALL USERS
-# ADMIN ONLY
-# =========================================================
-
-@app.route(
-    "/users",
-    methods=["GET"]
-)
-@token_required
-@admin_required
-def get_users():
-
-    try:
-
-        docs = db.collection(
-            "users"
-        ).stream()
-
-        users = []
-
-        for doc in docs:
-
-            data = doc.to_dict()
-
-            data["id"] = doc.id
-
-            # REMOVE PASSWORD
-
-            data.pop(
-                "password",
-                None
-            )
-
-            users.append(data)
-
-        return jsonify({
-
-            "success": True,
-
-            "count":
-                len(users),
-
-            "data":
-                users
-        })
-
-    except Exception as e:
-
-        print(
-            "GET USERS ERROR:",
-            e
-        )
-
-        return jsonify({
-
-            "success": False,
-
-            "message":
-                str(e)
-        }), 500
-
-# =========================================================
-# GET SINGLE USER
-# ADMIN ONLY
-# =========================================================
-
-@app.route(
-    "/users/<user_id>",
-    methods=["GET"]
-)
-@token_required
-@admin_required
-def get_single_user(user_id):
-
-    try:
-
-        doc = db.collection(
-            "users"
-        ).document(
-            user_id
-        ).get()
-
-        if not doc.exists:
-
-            return jsonify({
-
-                "success": False,
-
-                "message":
-                    "User not found"
-            }), 404
-
-        user_data = doc.to_dict()
-
-        user_data["id"] = doc.id
-
-        user_data.pop(
-            "password",
-            None
-        )
-
-        return jsonify({
-
-            "success": True,
-
-            "data":
-                user_data
-        })
-
-    except Exception as e:
-
-        print(
-            "GET SINGLE USER ERROR:",
-            e
-        )
-
-        return jsonify({
-
-            "success": False,
-
-            "message":
-                str(e)
-        }), 500
-
-
-# =========================================================
 # SUBMIT APPLICATION
-# USER LOGIN REQUIRED
 # =========================================================
 
 @app.route(
     "/submit-application",
     methods=["POST"]
 )
+
 @token_required
+
 def submit_application():
 
     try:
@@ -365,34 +341,6 @@ def submit_application():
 
         ug_cgpa = get("ug_cgpa")
 
-        ug_project_name = get(
-            "ug_project_name"
-        )
-
-        ug_project_domain = get(
-            "ug_project_domain"
-        )
-
-        ug_project_about = get(
-            "ug_project_about"
-        )
-
-        has_pg = get("has_pg")
-
-        pg_cgpa = get("pg_cgpa")
-
-        pg_project_name = get(
-            "pg_project_name"
-        )
-
-        pg_project_domain = get(
-            "pg_project_domain"
-        )
-
-        pg_project_about = get(
-            "pg_project_about"
-        )
-
         about_yourself = get(
             "about_yourself"
         )
@@ -400,10 +348,6 @@ def submit_application():
         comfortable_technology = get(
             "comfortable_technology"
         )
-
-        # =====================================================
-        # TIMESTAMP
-        # =====================================================
 
         timestamp = str(
 
@@ -428,14 +372,35 @@ def submit_application():
 
                 return None
 
-            filename = secure_filename(f"{field_name}_audio.webm")
+            filename = secure_filename(
+
+                f"{field_name}_{timestamp}.webm"
+            )
+
+            # CLOUDINARY
+
+            if USE_CLOUDINARY:
+
+                public_id = (
+
+                    f"{current_user['id']}/audios/"
+                    f"{filename}"
+                )
+
+                return upload_to_cloudinary(
+
+                    file_obj,
+                    f"{CLOUDINARY_FOLDER}/audios",
+                    public_id=public_id,
+                    resource_type="auto"
+                )
+
+            # LOCAL STORAGE
 
             return save_file(
 
                 file_obj,
-
                 AUDIO_FOLDER,
-
                 filename
             )
 
@@ -453,46 +418,6 @@ def submit_application():
 
         dob_audio = audio(
             "dob_audio"
-        )
-
-        tenth_mark_audio = audio(
-            "tenth_mark_audio"
-        )
-
-        twelfth_mark_audio = audio(
-            "twelfth_mark_audio"
-        )
-
-        ug_cgpa_audio = audio(
-            "ug_cgpa_audio"
-        )
-
-        ug_project_name_audio = audio(
-            "ug_project_name_audio"
-        )
-
-        ug_project_domain_audio = audio(
-            "ug_project_domain_audio"
-        )
-
-        ug_project_about_audio = audio(
-            "ug_project_about_audio"
-        )
-
-        pg_cgpa_audio = audio(
-            "pg_cgpa_audio"
-        )
-
-        pg_project_name_audio = audio(
-            "pg_project_name_audio"
-        )
-
-        pg_project_domain_audio = audio(
-            "pg_project_domain_audio"
-        )
-
-        pg_project_about_audio = audio(
-            "pg_project_about_audio"
         )
 
         about_yourself_audio = audio(
@@ -527,47 +452,40 @@ def submit_application():
                 f"{secure_filename(resume_file.filename)}"
             )
 
-            resume_path = save_file(
+            # CLOUDINARY
 
+            if USE_CLOUDINARY:
+
+                public_id = (
+
+                    f"{current_user['id']}/resumes/"
+                    f"{os.path.splitext(filename)[0]}"
+                )
+
+                resume_path = upload_to_cloudinary(
                 resume_file,
+                f"{CLOUDINARY_FOLDER}/resumes",
+                public_id=(
+                    f"{current_user['id']}/resumes/"
+                    f"{timestamp}_"
+                    f"{os.path.splitext(filename)[0]}"
+                ),
+                resource_type="raw"
+)
 
-                RESUME_FOLDER,
+            # LOCAL STORAGE
 
-                filename
-            )
+            else:
 
-        # =====================================================
-        # CHECK EXISTING APPLICATION
-        # SAME USER + SAME JOB CODE
-        # =====================================================
+                resume_path = save_file(
 
-        existing_query = (
-
-            db.collection("applications")
-
-            .where(
-                "user_id",
-                "==",
-                current_user["id"]
-            )
-
-            .where(
-                "job_code",
-                "==",
-                job_code
-            )
-
-            .limit(1)
-
-            .stream()
-        )
-
-        existing_docs = list(
-            existing_query
-        )
+                    resume_file,
+                    RESUME_FOLDER,
+                    filename
+                )
 
         # =====================================================
-        # DATES
+        # DATE
         # =====================================================
 
         now_time = (
@@ -578,12 +496,10 @@ def submit_application():
         )
 
         # =====================================================
-        # FINAL DOCUMENT
+        # DOCUMENT
         # =====================================================
 
         document = {
-
-            # USER
 
             "user_id":
                 current_user["id"],
@@ -594,12 +510,8 @@ def submit_application():
             "group":
                 current_user["group"],
 
-            # JOB
-
             "job_code":
                 job_code,
-
-            # PERSONAL
 
             "first_name":
                 field(
@@ -619,76 +531,14 @@ def submit_application():
                     dob_audio
                 ),
 
-            # ACADEMIC
-
             "tenth_mark":
-                field(
-                    tenth_mark,
-                    tenth_mark_audio
-                ),
+                tenth_mark,
 
             "twelfth_mark":
-                field(
-                    twelfth_mark,
-                    twelfth_mark_audio
-                ),
-
-            # UG
+                twelfth_mark,
 
             "ug_cgpa":
-                field(
-                    ug_cgpa,
-                    ug_cgpa_audio
-                ),
-
-            "ug_project_name":
-                field(
-                    ug_project_name,
-                    ug_project_name_audio
-                ),
-
-            "ug_project_domain":
-                field(
-                    ug_project_domain,
-                    ug_project_domain_audio
-                ),
-
-            "ug_project_about":
-                field(
-                    ug_project_about,
-                    ug_project_about_audio
-                ),
-
-            # PG
-
-            "has_pg":
-                has_pg,
-
-            "pg_cgpa":
-                field(
-                    pg_cgpa,
-                    pg_cgpa_audio
-                ),
-
-            "pg_project_name":
-                field(
-                    pg_project_name,
-                    pg_project_name_audio
-                ),
-
-            "pg_project_domain":
-                field(
-                    pg_project_domain,
-                    pg_project_domain_audio
-                ),
-
-            "pg_project_about":
-                field(
-                    pg_project_about,
-                    pg_project_about_audio
-                ),
-
-            # FINAL
+                ug_cgpa,
 
             "about_yourself":
                 field(
@@ -702,87 +552,32 @@ def submit_application():
                     comfortable_technology_audio
                 ),
 
-            # RESUME
-
             "resume_path":
                 resume_path,
 
-            # UPDATED TIME
+            "created_at":
+                now_time,
 
             "updated_at":
                 now_time
         }
 
-        # =====================================================
-        # UPDATE EXISTING APPLICATION
-        # =====================================================
+        db.collection(
+            "applications"
+        ).add(document)
 
-        if existing_docs:
+        return jsonify({
 
-            existing_doc = existing_docs[0]
+            "success": True,
 
-            old_data = existing_doc.to_dict()
-
-            # KEEP OLD CREATED TIME
-
-            document["created_at"] = (
-
-                old_data.get(
-                    "created_at",
-                    now_time
-                )
-            )
-
-            # KEEP OLD RESUME IF NEW NOT UPLOADED
-
-            if not resume_path:
-
-                document["resume_path"] = (
-                    old_data.get(
-                        "resume_path"
-                    )
-                )
-
-            db.collection(
-                "applications"
-            ).document(
-                existing_doc.id
-            ).update(document)
-
-            return jsonify({
-
-                "success": True,
-
-                "message":
-                    "Application Updated Successfully"
-            })
-
-        # =====================================================
-        # CREATE NEW APPLICATION
-        # =====================================================
-
-        else:
-
-            document["created_at"] = (
-                now_time
-            )
-
-            db.collection(
-                "applications"
-            ).add(document)
-
-            return jsonify({
-
-                "success": True,
-
-                "message":
-                    "Application Submitted Successfully"
-            })
+            "message":
+                "Application Submitted Successfully"
+        })
 
     except Exception as e:
 
         print(
-            "SUBMIT APPLICATION ERROR:",
+            "SUBMIT ERROR:",
             e
         )
 
@@ -794,18 +589,18 @@ def submit_application():
                 str(e)
         }), 500
 
-
 # =========================================================
 # GET APPLICATIONS
-# ADMIN ONLY
 # =========================================================
 
 @app.route(
     "/applications",
     methods=["GET"]
 )
+
 @token_required
 @admin_required
+
 def get_applications():
 
     try:
@@ -837,10 +632,58 @@ def get_applications():
 
     except Exception as e:
 
-        print(
-            "GET APPLICATIONS ERROR:",
-            e
-        )
+        return jsonify({
+
+            "success": False,
+
+            "message":
+                str(e)
+        }), 500
+
+# =========================================================
+# GET USERS
+# =========================================================
+
+@app.route(
+    "/users",
+    methods=["GET"]
+)
+
+@token_required
+@admin_required
+
+def get_users():
+
+    try:
+
+        docs = db.collection(
+            "users"
+        ).stream()
+
+        users = []
+
+        for doc in docs:
+
+            data = doc.to_dict()
+
+            data["id"] = doc.id
+
+            data.pop(
+                "password",
+                None
+            )
+
+            users.append(data)
+
+        return jsonify({
+
+            "success": True,
+
+            "data":
+                users
+        })
+
+    except Exception as e:
 
         return jsonify({
 
@@ -851,13 +694,15 @@ def get_applications():
         }), 500
 
 # =========================================================
-# AUDIO API
+# LOCAL AUDIO
 # =========================================================
 
 @app.route(
     "/audio/<filename>"
 )
+
 @token_required
+
 def get_audio(filename):
 
     return send_from_directory(
@@ -867,14 +712,16 @@ def get_audio(filename):
     )
 
 # =========================================================
-# RESUME API
+# LOCAL RESUME
 # =========================================================
 
 @app.route(
     "/resume/<filename>"
 )
+
 @token_required
 @admin_required
+
 def get_resume(filename):
 
     return send_from_directory(
@@ -900,8 +747,6 @@ if __name__ == "__main__":
     app.run(
 
         debug=True,
-
         host="0.0.0.0",
-
         port=5000
     )

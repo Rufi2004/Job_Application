@@ -210,6 +210,13 @@ VIEW BUTTON
   transform: scale(1.03);
 }
 
+.resume-label {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #555;
+  word-break: break-all;
+}
+
 /* =====================================================
 RESPONSIVE
 ===================================================== */

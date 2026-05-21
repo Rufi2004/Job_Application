@@ -618,6 +618,12 @@ def login_email():
                 "password"
             )
 
+            # If the record doesn't have a password (e.g. created via OTP),
+            # skip it to avoid passing `None` to `check_password_hash`.
+            if not stored_password:
+
+                continue
+
             if check_password_hash(
                 stored_password,
                 password
